@@ -8,6 +8,12 @@ layout and way of working, without the statistics modes.
 Open300 is an independent project. It is not affiliated with or endorsed by Casio, and uses no
 Casio code, artwork or branding.
 
+## Installing it
+
+Download the APK from the [latest release](https://github.com/bungernut/open300_calc/releases/latest)
+on your phone and open it. Android will ask you to allow installs from your browser the first time.
+Needs Android 8 or later. Open300 has no ads and asks for no permissions, not even internet access.
+
 ## Using it
 
 Functions go in the order you would write them: `sin 30 =`, `√ 16 =`, `2 xʸ 10 =`. Keys that act
@@ -49,6 +55,11 @@ Open the folder in Android Studio, or with the Android SDK (platform 37) and a J
 
     ./gradlew :app:testDebugUnitTest    # tests
     ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+
+To make a release, build it and then sign it with your own key. The script asks for the password:
+
+    ./gradlew :app:assembleRelease      # shrunk, but not signed yet
+    tools/sign-release.ps1              # dist/open300-<version>.apk
 
 On Windows, keep the project in a folder with a short path; Android builds fail on very long ones.
 
