@@ -142,7 +142,6 @@ class CalculatorTest {
 
     @Test fun signlessMultiplication() {
         check("2 pi =", "6.283185307")
-        check("2 sin 30 =", "1.")
         check("2 ( 3 + 4 ) =", "14.")
         check("1 / 2 pi =", "0.159154943")
         check("rad sin 2 pi =", "0.")
@@ -272,18 +271,30 @@ class CalculatorTest {
         assertEquals(listOf("sin 30=0.5"), Calculator().type("30 sin =").past())
     }
 
-    @Test fun aNumberAfterThatStillMultiplies() {
-        line("2 sin 30 =", "2sin 30", "1.")
-        line("5 + 2 sin 30 =", "5+2sin 30", "6.")
-        line("2 ^ 3 sin 30 =", "2^3sin 30", "4.")
-        line("sin 30 cos 60 =", "sin 30cos 60", "0.25")
-        line("2 sqrt sqrt 16 =", "2√√16", "4.")
-        line("2 sqrt pi =", "2√π", "3.544907702")
-        line("2 sqrt ( 9 + 16 ) =", "2√(9+16)", "10.")
+    /** 30 sin is the same as sin 30, for every function and whatever comes before or after. */
+    @Test fun functionAndNumberCanGoInEitherOrder() {
+        val functions = listOf(
+            "sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "cbrt", "log", "ln", "10^", "e^",
+            "hyp sin", "hyp cos", "hyp tan", "hyp asin", "hyp acos", "hyp atan",
+        )
+        for (f in functions) for (n in listOf("30", "1", ".5", "1 neg", "1 frac 2", "pi")) {
+            for (before in listOf("", "5 + ", "3 * ", "2 ^ ", "( 4 - ")) for (after in listOf("=", "+ 1 =", "* 4 =")) {
+                val written = Calculator().type("$before$f $n $after").shows()
+                assertEquals("$before$n $f $after", written, Calculator().type("$before$n $f $after").shows())
+            }
+        }
+    }
+
+    @Test fun aNumberAfterThatReplacesTheTypedOne() {
+        line("2 sin 30 =", "sin 30", "0.5")
+        line("5 + 2 sin 30 =", "5+sin 30", "5.5")
+        line("2 * sin 30 =", "2×sin 30", "1.")
+        line("2 sqrt sqrt 16 =", "√√16", "2.")
+        line("2 sqrt ( 9 + 16 ) =", "√(9+16)", "5.")
         val old = Calculator().type("20 + 10 =").history().single()
         val c = Calculator().type("2 sin").apply { reuse(old) }.type("=")
-        assertEquals("2sin 30", c.display().expression)
-        assertEquals("1.", c.shows())
+        assertEquals("sin 30", c.display().expression)
+        assertEquals("0.5", c.shows())
     }
 
     @Test fun aNumberAfterTheFunctionReplacesTheResult() {
@@ -362,7 +373,7 @@ class CalculatorTest {
         line("ac", "")
         line("2 + 3 *", "2+3×")
         line("2 + 3 * 4.50 =", "2+3×4.50", "15.5")
-        line("2 sin ( pi / 2 ) * rcl A =", "2sin(π÷2)×A")
+        line("2 * sin ( pi / 2 ) * rcl A =", "2×sin(π÷2)×A")
         line("2 + * 3 =", "2×3", "6.")
         line("2 + =", "2", "2.")
         line("( ( 1 + 2 ) * 3 ) + 4 =", "((1+2)×3)+4", "13.")

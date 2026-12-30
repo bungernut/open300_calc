@@ -14,7 +14,7 @@ Functions go in the order you would write them: `sin 30 =`, `√ 16 =`, `2 xʸ 1
 on the number already there come after it: `5 x²`, `4 1/x`, `5 SHIFT x!`.
 
 A function pressed on a number uses it straight away: `30 sin` shows 0.5, and so does `30 = sin`. Key
-in another number and the function uses that instead, so `2 sin 30` is still 2 × sin 30.
+in another number and the function uses that instead: `2 sin 30` is sin 30. For 2 × sin 30, press `×`.
 
 | Keys | What they do |
 | --- | --- |
