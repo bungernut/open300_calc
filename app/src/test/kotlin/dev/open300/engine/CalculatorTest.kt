@@ -252,6 +252,40 @@ class CalculatorTest {
         check("100 = sin gra", "1.")
     }
 
+    @Test fun functionsActOnATypedNumber() {
+        line("30 sin", "sin 30", "0.5")
+        line("30 sin =", "sin 30", "0.5")
+        line("30 sin + 1 =", "(sin 30)+1", "1.5")
+        line("30 sin * 4 =", "(sin 30)×4", "2.")
+        line("30 sin sq =", "(sin 30)²", "0.25")
+        line("30 sin sto A", "sin 30→A", "0.5")
+        line("30 sin m+", "sin 30M+", "0.5")
+        line("5 + 30 sin =", "5+sin 30", "5.5")
+        line("5 + 30 sin * 4 =", "5+(sin 30)×4", "7.")
+        line("( 9 + 16 ) sqrt", "√(9+16)", "5.")
+        line("5 sq sqrt", "√5²", "5.")
+        line("100 sto A 0 = rcl A log", "log A", "2.")
+        line("( 1 + 30 sin ) * 2 =", "(1+sin 30)×2", "3.")
+        line("5 + 30 sin c 7 =", "5+7", "12.")
+        line("30 sin c", "", "0.")
+        line("5 neg log =", "log -5", "-E-")
+        assertEquals(listOf("sin 30=0.5"), Calculator().type("30 sin =").past())
+    }
+
+    @Test fun aNumberAfterThatStillMultiplies() {
+        line("2 sin 30 =", "2sin 30", "1.")
+        line("5 + 2 sin 30 =", "5+2sin 30", "6.")
+        line("2 ^ 3 sin 30 =", "2^3sin 30", "4.")
+        line("sin 30 cos 60 =", "sin 30cos 60", "0.25")
+        line("2 sqrt sqrt 16 =", "2√√16", "4.")
+        line("2 sqrt pi =", "2√π", "3.544907702")
+        line("2 sqrt ( 9 + 16 ) =", "2√(9+16)", "10.")
+        val old = Calculator().type("20 + 10 =").history().single()
+        val c = Calculator().type("2 sin").apply { reuse(old) }.type("=")
+        assertEquals("2sin 30", c.display().expression)
+        assertEquals("1.", c.shows())
+    }
+
     @Test fun aNumberAfterTheFunctionReplacesTheResult() {
         line("5 = sin 30 =", "sin 30", "0.5")
         line("5 = sqrt ( 9 + 16 ) =", "√(9+16)", "5.")
@@ -280,11 +314,11 @@ class CalculatorTest {
         after("ac", "7", "7", "7.")
         after("ac", "sq", "30²", "900.")
         after("5 +", "sin", "5+sin 30", "0.5")
-        after("5 +", "sin =", "5+(sin 30)", "5.5")
+        after("5 +", "sin =", "5+sin 30", "5.5")
         after("5 +", "sin * 4 =", "5+(sin 30)×4", "7.")
         after("5 +", "sin sq =", "5+(sin 30)²", "5.25")
         after("5 +", "sin 90 =", "5+sin 90", "6.")
-        after("2 * ( 1 +", "sin ) =", "2×(1+(sin 30))", "3.")
+        after("2 * ( 1 +", "sin ) =", "2×(1+sin 30)", "3.")
         after("sin", "=", "sin 30", "0.5")
     }
 

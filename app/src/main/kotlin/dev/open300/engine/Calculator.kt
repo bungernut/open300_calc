@@ -57,7 +57,11 @@ private sealed interface Frame {
     data object Bracket : Frame
 }
 
-private class Offer(val value: Value, val text: String)
+/**
+ * A number that functions were pressed on, the last [depth] of them. If another number follows,
+ * a finished answer is dropped, but one that was keyed in [multiplies]: 2 sin 30.
+ */
+private data class Offer(val value: Value, val text: String, val multiplies: Boolean, val depth: Int = 1)
 
 /**
  * The calculator itself: keys go in through [press], and [display] says what to show.
@@ -71,8 +75,8 @@ class Calculator(private val random: Random = Random.Default) {
     private var finished = false
     private var shown = Value.ZERO
     /**
-     * The answer a function was pressed on, as in 0.5 = sin. The function is shown already worked
-     * out for it, but a number keyed in next is used instead, so that sin 30 can still follow.
+     * The number a function was pressed on, as in 30 sin. The function is shown already worked out
+     * for it, but one keyed in next is used instead, so that 2 sin 30 can still be keyed as written.
      */
     private var offered: Offer? = null
     /** True when [current] came from the history part-way through a calculation. */
@@ -149,19 +153,20 @@ class Calculator(private val random: Random = Random.Default) {
         hyp = false
         val base = percentBase
         percentBase = null
-        if (offered != null && !awaitsNumber(key, shifted)) acceptOffer()
+        if (offered != null && !leavesOffer(key, shifted)) acceptOffer()
         if (!changeView(key, shifted)) {
             view = View.Normal
             act(key, shifted, wasHyp, base)
         }
     }
 
-    /** Whether a function pressed on an answer should go on waiting for a number after [key]. */
-    private fun awaitsNumber(key: Key, shifted: Boolean) = when (key) {
+    /** Whether [key] can be handled with the function still waiting: a new number, or a way to finish. */
+    private fun leavesOffer(key: Key, shifted: Boolean) = when (key) {
         Key.SQRT, Key.LOG, Key.LN, Key.SIN, Key.COS, Key.TAN, Key.HYP, Key.OPEN,
-        Key.DOT, Key.EXP, Key.ANS, Key.RCL, Key.STO, Key.BACKSPACE, Key.C -> true
+        Key.DOT, Key.EXP, Key.ANS, Key.RCL, Key.STO, Key.BACKSPACE, Key.C,
+        Key.CLOSE, Key.MEMORY_RECALL, Key.MEMORY_PLUS -> true
         Key.SIGN -> shifted
-        Key.MEMORY_RECALL, Key.D0 -> !shifted
+        Key.D0, Key.EQUALS -> !shifted
         else -> key.digit != null
     }
 
@@ -174,20 +179,21 @@ class Calculator(private val random: Random = Random.Default) {
         }
     }
 
-    /** Settles on the [offered] answer. Part-way through a calculation, the rest is left waiting. */
+    /** Settles on the [offered] number, leaving the rest of the calculation waiting. */
     private fun acceptOffer() {
-        if (frames.all { it is Frame.Function }) {
+        val typed = offered?.multiplies == true
+        if (!typed && frames.all { it is Frame.Function }) {
             finish()
             return
         }
         var x = takeOperand()
         var text = pieces.removeAt(pieces.lastIndex)
-        while (frames.last() is Frame.Function) {
+        while (frames.lastOrNull() is Frame.Function) {
             x = apply(frames.removeLast(), x)
             text = pieces.removeAt(pieces.lastIndex) + text
         }
         setCurrent(x, "($text)")
-        recalled = true
+        recalled = !typed
     }
 
     private fun act(key: Key, shifted: Boolean, wasHyp: Boolean, base: Value?) {
@@ -220,7 +226,10 @@ class Calculator(private val random: Random = Random.Default) {
                 pieces += if (shifted) "M−" else "M+"
             }
 
-            Key.C -> if (offered != null) clearAll() else clearEntry()
+            Key.C -> {
+                offered?.let { takeFunctions(it.depth) }
+                clearEntry()
+            }
             Key.MULTIPLY -> infix(if (shifted) Infix.PERMUTE else Infix.MULTIPLY)
             Key.DIVIDE -> infix(if (shifted) Infix.COMBINE else Infix.DIVIDE)
             Key.PLUS -> if (base != null) addPercent("+", base + shown) else infix(Infix.ADD)
@@ -308,7 +317,16 @@ class Calculator(private val random: Random = Random.Default) {
 
     /** Starts something new: replaces a finished answer, or multiplies what came just before. */
     private fun begin(join: Infix) {
+        val offer = offered
         offered = null
+        if (offer != null && offer.multiplies) {
+            // 2 sin was sin 2 until now. Slip the multiplication in ahead of the functions.
+            val (functions, texts) = takeFunctions(offer.depth)
+            setCurrent(offer.value, offer.text)
+            infix(Infix.JOIN_FUNCTION)
+            frames.addAll(functions)
+            pieces.addAll(texts)
+        }
         if (finished) {
             finished = false
             current = null
@@ -318,6 +336,11 @@ class Calculator(private val random: Random = Random.Default) {
             infix(join)
         }
     }
+
+    /** Removes the last [count] waiting functions, with their text. */
+    private fun takeFunctions(count: Int): Pair<List<Frame>, List<String>> =
+        List(count) { frames.removeLast() }.asReversed() to
+            List(count) { pieces.removeAt(pieces.lastIndex) }.asReversed()
 
     private fun number(): Entry = entry ?: run {
         begin(Infix.JOIN_FUNCTION)
@@ -373,13 +396,19 @@ class Calculator(private val random: Random = Random.Default) {
     }
 
     private fun prefix(fn: Prefix) {
-        val result = current
-        val offer = offered ?: if (result != null && (finished || recalled)) Offer(result, operandText()) else null
-        if (recalled) {
-            current = null
-            currentText = ""
-            recalled = false
+        val x = operand()
+        val before = offered
+        val offer = when {
+            before != null -> before.copy(depth = before.depth + 1)
+            x != null -> Offer(x, operandText(), multiplies = !finished && !recalled)
+            else -> null
         }
+        entry = null
+        current = null
+        currentText = ""
+        finished = false
+        recalled = false
+        offered = null
         open(Frame.Function(fn), fn.text)
         offered = offer
     }
@@ -548,9 +577,15 @@ class Calculator(private val random: Random = Random.Default) {
         prompt = null
         percentBase = null
         view = View.Normal
-        clearEntry()
-        setCurrent(c.value, bracketed(c.answer.text()))
-        if (frames.isEmpty()) finished = true else recalled = true
+        try {
+            if (offered != null) begin(Infix.JOIN_FUNCTION)
+            clearEntry()
+            setCurrent(c.value, bracketed(c.answer.text()))
+            if (frames.isEmpty()) finished = true else recalled = true
+        } catch (e: MathError) {
+            clearAll()
+            error = true
+        }
     }
 
     // --- STO and RCL ---
