@@ -3,7 +3,7 @@
 An open source scientific calculator for Android, modelled on the Casio fx-300SA: the same key
 layout and way of working, without the statistics modes.
 
-<img src="docs/screenshot.png" width="280" alt="Open300 showing a calculation and its answer">
+<img src="docs/screenshot.png" width="280" alt="Open300 showing 2×√(2×ln 2) and its answer, 2.354820045">
 
 Open300 is an independent project. It is not affiliated with or endorsed by Casio, and uses no
 Casio code, artwork or branding.
