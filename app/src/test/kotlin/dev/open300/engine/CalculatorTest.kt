@@ -21,14 +21,29 @@ class CalculatorTest {
         key("%", Key.SHIFT, Key.EQUALS); key("frac", Key.FRACTION); key("d/c", Key.SHIFT, Key.FRACTION)
         key("dms", Key.DMS); key("eng", Key.ENG); key("<eng", Key.ENG_BACK); key("del", Key.BACKSPACE)
         key("c", Key.C); key("ac", Key.AC); key("mcl", Key.SHIFT, Key.AC); key("sto", Key.STO); key("rcl", Key.RCL)
-        key("A", Key.FRACTION); key("F", Key.TAN); key("mode", Key.MODE)
+        key("A", Key.FRACTION); key("F", Key.TAN)
         key("min", Key.SHIFT, Key.MEMORY_RECALL); key("mr", Key.MEMORY_RECALL)
         key("m+", Key.MEMORY_PLUS); key("m-", Key.SHIFT, Key.MEMORY_PLUS)
         key("rnd", Key.SHIFT, Key.D0); key("ran", Key.SHIFT, Key.DOT)
     }
 
+    /** Settings from the menu, written like rad, fix2 or norm1. */
+    private fun Calculator.set(word: String): Boolean {
+        val number = word.dropWhile { it.isLetter() }.toIntOrNull() ?: 0
+        when (word.takeWhile { it.isLetter() }) {
+            "rad" -> angle = AngleUnit.RAD
+            "gra" -> angle = AngleUnit.GRA
+            "norm" -> format = NumberFormat.Norm.entries[number - 1]
+            "fix" -> format = NumberFormat.Fix(number)
+            "sci" -> format = NumberFormat.Sci(number)
+            else -> return false
+        }
+        return true
+    }
+
     private fun Calculator.type(keys: String) = apply {
         for (word in keys.split(' ')) {
+            if (set(word)) continue
             val ks = names[word] ?: word.map { if (it == '.') Key.DOT else Key.ofDigit(it.digitToInt()) }
             ks.forEach(::press)
         }
@@ -117,9 +132,9 @@ class CalculatorTest {
         check("asin .5 =", "30.")
         check("atan 1 =", "45.")
         check("acos 2 =", "-E-")
-        check("mode 2 sin pi =", "0.")
-        check("mode 2 cos ( pi / 3 ) =", "0.5")
-        check("mode 3 sin 100 =", "1.")
+        check("rad sin pi =", "0.")
+        check("rad cos ( pi / 3 ) =", "0.5")
+        check("gra sin 100 =", "1.")
         check("hyp sin 1 =", "1.175201194")
         check("hyp asin 1 =", "0.881373587")
         check("hyp acos .5 =", "-E-")
@@ -130,7 +145,7 @@ class CalculatorTest {
         check("2 sin 30 =", "1.")
         check("2 ( 3 + 4 ) =", "14.")
         check("1 / 2 pi =", "0.159154943")
-        check("mode 2 sin 2 pi =", "0.")
+        check("rad sin 2 pi =", "0.")
         check("( 2 ) ( 3 ) =", "6.")
     }
 
@@ -201,28 +216,60 @@ class CalculatorTest {
     }
 
     @Test fun displayModes() {
-        check("mode mode 1 2 1 / 3 =", "0.33")
-        check("mode mode 1 2 5 =", "5.00")
-        check("mode mode 1 2 .001 neg =", "0.00")
-        check("mode mode 2 3 1 / 3 =", "3.33 -01")
-        check("mode mode 3 1 / 200 =", "0.005")
-        check("mode mode 1 2 1 / 3 = rnd * 3 =", "0.99")
+        check("fix2 1 / 3 =", "0.33")
+        check("fix2 5 =", "5.00")
+        check("fix2 .001 neg =", "0.00")
+        check("sci3 1 / 3 =", "3.33 -01")
+        check("norm2 1 / 200 =", "0.005")
+        check("fix2 1 / 3 = rnd * 3 =", "0.99")
     }
 
-    @Test fun modeStepsThroughItsMenus() {
-        assertEquals(Prompt.ANGLE, Calculator().type("mode").display().prompt)
-        assertEquals(Prompt.FORMAT, Calculator().type("mode mode").display().prompt)
-        assertEquals(Prompt.SCI, Calculator().type("mode mode 2").display().prompt)
-        assertEquals(null, Calculator().type("mode mode mode").display().prompt)
-        assertEquals(AngleUnit.DEG, Calculator().type("mode 3 mode 1").display().angle)
-        check("mode mode 2 4 2 / 3 =", "6.667 -01")
-        check("mode mode 2 4 mode mode 3 2 / 3 =", "0.666666667")
-        check("mode mode 2 0 2 / 3 =", "6.666666667 -01")
-        // The menu does not disturb a calculation, and SCI rounds what is shown, not what is kept.
-        check("5 + 3 mode mode 2 2 =", "8.0 00")
-        check("mode mode 2 2 1 / 3 = * 3 =", "1.0 00")
-        check("mode mode 2 2 1 / 3 = rnd * 3 =", "9.9 -01")
-        check("7 mode ac 2 =", "2.")
+    @Test fun roundingChangesOnlyWhatIsShown() {
+        check("sci4 2 / 3 =", "6.667 -01")
+        check("2 / 3 = sci4", "6.667 -01")
+        check("sci4 norm1 2 / 3 =", "0.666666667")
+        check("sci10 2 / 3 =", "6.666666667 -01")
+        check("5 + 3 sci2 =", "8.0 00")
+        check("sci2 1 / 3 = * 3 =", "1.0 00")
+        check("sci2 1 / 3 = rnd * 3 =", "9.9 -01")
+    }
+
+    @Test fun functionsActOnAFinishedResult() {
+        line("30 = sin", "sin Ans", "0.5")
+        line("30 = sin =", "sin Ans", "0.5")
+        line("4 + 5 = sqrt", "√Ans", "3.")
+        line("30 = sin + 1 =", "Ans+1", "1.5")
+        line("30 = sin sq", "Ans²", "0.25")
+        line("30 = sin neg", "-Ans", "-0.5")
+        line("30 = sin eng", "sin Ans", "500. -03")
+        line("30 = sin sto A", "sin Ans→A", "0.5")
+        line("30 = hyp sin", "sinh Ans")
+        line("0 = sin cos", "sin cos Ans", "0.017452406")
+        line("9 = sq sqrt", "√Ans²", "9.")
+        line("30 = sin c 5 + 1 =", "5+1", "6.")
+        assertEquals(listOf("sin Ans=0.5"), Calculator().type("30 = sin =").past())
+        // The angle setting still counts if it is changed before =.
+        check("100 = sin gra", "1.")
+    }
+
+    @Test fun aNumberAfterTheFunctionReplacesTheResult() {
+        line("5 = sin 30 =", "sin 30", "0.5")
+        line("5 = sqrt ( 9 + 16 ) =", "√(9+16)", "5.")
+        line("5 = sqrt pi =", "√π")
+        line("5 = sin sqrt 900 =", "sin √900", "0.5")
+        line("4 sto A 5 = sqrt rcl A =", "√A", "2.")
+        // A result the function cannot take is only an error if it is actually used.
+        line("5 neg = log", "log Ans", "0.")
+        line("5 neg = log =", "log Ans", "-E-")
+        line("5 neg = log 100 =", "log 100", "2.")
+    }
+
+    @Test fun historyKeyLeavesTheCalculationAlone() {
+        val c = Calculator().type("2 + 3")
+        c.press(Key.SHIFT)
+        c.press(Key.HISTORY)
+        assertTrue(c.display().shift)
+        assertEquals("2+3", c.display().expression)
     }
 
     @Test fun memories() {
@@ -243,7 +290,7 @@ class CalculatorTest {
     }
 
     @Test fun randomIsThreeDecimals() = repeat(200) {
-        val x = Calculator().type("mode mode 3 ran").shows().toBigDecimal()
+        val x = Calculator().type("norm2 ran").shows().toBigDecimal()
         assertTrue("$x", x.signum() >= 0 && x < java.math.BigDecimal.ONE && x.scale() <= 3)
     }
 
@@ -290,16 +337,16 @@ class CalculatorTest {
         line("200 + 10 * 5 % =", "200+10×5%", "200.5")
         line("1 / 0 =", "1÷0", "-E-")
         line("1 / 0 = ac", "", "0.")
-        line("2 + 3 = mode 2", "2+3", "5.")
+        line("2 + 3 = rad", "2+3", "5.")
     }
 
     @Test fun shiftAndMenusAreShown() {
         assertTrue(Calculator().type("5").apply { press(Key.SHIFT) }.display().shift)
-        assertEquals(Prompt.FIX, Calculator().type("mode mode 1").display().prompt)
+        assertEquals(Prompt.STO, Calculator().type("5 sto").display().prompt)
     }
 
     @Test fun memorySurvivesRestart() {
-        val saved = Calculator().type("mode 2 mode mode 1 3 1 frac 3 sto A 2 min 9 =").save()
+        val saved = Calculator().type("rad fix3 1 frac 3 sto A 2 min 9 =").save()
         val next = Calculator().apply { restore(saved) }
         assertEquals(AngleUnit.RAD, next.display().angle)
         assertEquals("1⌟3", next.type("rcl A").shows())
@@ -323,7 +370,7 @@ class CalculatorTest {
     }
 
     @Test fun oldAnswersCanBeReused() {
-        val c = Calculator().type("mode mode 1 2 1 / 3 = 2 - 5 =")
+        val c = Calculator().type("fix2 1 / 3 = 2 - 5 =")
         val (third, minus) = c.history()
         c.type("ac").reuse(third)
         assertEquals("0.33×3", c.type("* 3 =").display().expression)

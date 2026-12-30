@@ -10,17 +10,15 @@ data class Display(
     val shift: Boolean = false,
     val hyp: Boolean = false,
     val memory: Boolean = false,
-    val fix: Boolean = false,
-    val sci: Boolean = false,
+    val format: NumberFormat = NumberFormat.Norm.ONE,
     val error: Boolean = false,
     /** The calculation as keyed in. It stays up after = so that it can be checked. */
     val expression: String = "",
-    /** What the next key will be taken as, while STO, RCL or MODE is waiting for one. */
+    /** What the next key will be taken as, while STO or RCL is waiting for one. */
     val prompt: Prompt? = null,
 )
 
-/** [ANGLE] and [FORMAT] are the pages MODE steps through; [FIX] and [SCI] ask for a digit. */
-enum class Prompt { STO, RCL, ANGLE, FORMAT, FIX, SCI }
+enum class Prompt { STO, RCL }
 
 /** A finished calculation. [value] is the full answer, and [answer] is how it was shown. */
 class Calculation(val expression: String, val answer: Reading, internal val value: Value)
@@ -59,6 +57,8 @@ private sealed interface Frame {
     data object Bracket : Frame
 }
 
+private class Offer(val value: Value, val text: String)
+
 /**
  * The calculator itself: keys go in through [press], and [display] says what to show.
  * It has no Android code in it, so it can be tested as plain Kotlin.
@@ -70,6 +70,11 @@ class Calculator(private val random: Random = Random.Default) {
     /** True when [current] is a finished answer, which the next number replaces. */
     private var finished = false
     private var shown = Value.ZERO
+    /**
+     * The answer a function was pressed on, as in 0.5 = sin. The function is shown already worked
+     * out for it, but a number keyed in next is used instead, so that sin 30 can still follow.
+     */
+    private var offered: Offer? = null
     private var view: View = View.Normal
     private var percentBase: Value? = null
 
@@ -87,25 +92,26 @@ class Calculator(private val random: Random = Random.Default) {
     private var error = false
     private var prompt: Prompt? = null
 
-    private var angle = AngleUnit.DEG
-    private var format: NumberFormat = NumberFormat.Norm.ONE
+    var angle = AngleUnit.DEG
+    /** Rounds what is shown. The number itself keeps all its digits. */
+    var format: NumberFormat = NumberFormat.Norm.ONE
     private var answer = Value.ZERO
     private val memory = mutableMapOf<Char, Value>()
 
     fun display() = Display(
-        reading = if (error) Reading("-E-") else entry?.reading() ?: Format.reading(shown, format, view),
+        reading = if (error) Reading("-E-") else entry?.reading() ?: Format.reading(preview() ?: shown, format, view),
         angle = angle,
         shift = shift,
         hyp = hyp,
         memory = recall('M').number.signum() != 0,
-        fix = format is NumberFormat.Fix,
-        sci = format is NumberFormat.Sci,
+        format = format,
         error = error,
         expression = expression(),
         prompt = prompt,
     )
 
     fun press(key: Key) {
+        if (key == Key.HISTORY) return
         val shifted = shift
         if (key == Key.SHIFT) {
             shift = !shift
@@ -141,9 +147,28 @@ class Calculator(private val random: Random = Random.Default) {
         hyp = false
         val base = percentBase
         percentBase = null
+        if (offered != null && !awaitsNumber(key, shifted)) finish()
         if (!changeView(key, shifted)) {
             view = View.Normal
             act(key, shifted, wasHyp, base)
+        }
+    }
+
+    /** Whether a function pressed on an answer should go on waiting for a number after [key]. */
+    private fun awaitsNumber(key: Key, shifted: Boolean) = when (key) {
+        Key.SQRT, Key.LOG, Key.LN, Key.SIN, Key.COS, Key.TAN, Key.HYP, Key.OPEN,
+        Key.DOT, Key.EXP, Key.ANS, Key.RCL, Key.STO, Key.BACKSPACE, Key.C -> true
+        Key.SIGN -> shifted
+        Key.MEMORY_RECALL, Key.D0 -> !shifted
+        else -> key.digit != null
+    }
+
+    /** The waiting functions worked out for the [offered] answer, if they can be. */
+    private fun preview(): Value? = offered?.let {
+        try {
+            frames.foldRight(it.value) { f, x -> apply(f, x) }
+        } catch (e: MathError) {
+            null
         }
     }
 
@@ -151,7 +176,6 @@ class Calculator(private val random: Random = Random.Default) {
         when (key) {
             Key.STO -> prompt = Prompt.STO
             Key.RCL -> prompt = Prompt.RCL
-            Key.MODE -> prompt = Prompt.ANGLE
             Key.HYP -> hyp = !wasHyp
 
             Key.RECIPROCAL -> 
@@ -178,7 +202,7 @@ class Calculator(private val random: Random = Random.Default) {
                 pieces += if (shifted) "M−" else "M+"
             }
 
-            Key.C -> clearEntry()
+            Key.C -> if (offered != null) clearAll() else clearEntry()
             Key.MULTIPLY -> infix(if (shifted) Infix.PERMUTE else Infix.MULTIPLY)
             Key.DIVIDE -> infix(if (shifted) Infix.COMBINE else Infix.DIVIDE)
             Key.PLUS -> if (base != null) addPercent("+", base + shown) else infix(Infix.ADD)
@@ -193,7 +217,7 @@ class Calculator(private val random: Random = Random.Default) {
             Key.ANS -> constant(answer, "Ans")
             Key.FRACTION -> entry?.fraction()
             Key.DMS -> if (!shifted) entry?.degrees()
-            Key.SHIFT, Key.AC, Key.ENG, Key.ENG_BACK -> {}
+            Key.SHIFT, Key.AC, Key.ENG, Key.ENG_BACK, Key.HISTORY -> {}
             else -> number().digit(key.digit!!)
         }
     }
@@ -203,7 +227,7 @@ class Calculator(private val random: Random = Random.Default) {
     private fun operand(): Value? = entry?.value() ?: current
 
     private fun expression() =
-        (pieces.joinToString("") + (entry?.text() ?: currentText)).replace(" (", "(")
+        (pieces.joinToString("") + (entry?.text() ?: offered?.text ?: currentText)).replace(" (", "(")
 
     /** The text for [operand]. Using a finished answer starts a new expression with Ans in it. */
     private fun operandText(): String {
@@ -228,8 +252,10 @@ class Calculator(private val random: Random = Random.Default) {
     private fun takeOperand(): Value {
         val x = operand()
         val top = frames.lastOrNull()
+        val offer = offered
         val taken = when {
             x != null -> x.also { pieces += operandText() }
+            offer != null -> offer.value.also { pieces += offer.text }
             top is Frame.Waiting -> {
                 frames.removeLast()
                 pieces.removeAt(pieces.lastIndex)
@@ -241,6 +267,7 @@ class Calculator(private val random: Random = Random.Default) {
         current = null
         currentText = ""
         finished = false
+        offered = null
         return taken
     }
 
@@ -261,6 +288,7 @@ class Calculator(private val random: Random = Random.Default) {
 
     /** Starts something new: replaces a finished answer, or multiplies what came just before. */
     private fun begin(join: Infix) {
+        offered = null
         if (finished) {
             finished = false
             current = null
@@ -296,6 +324,7 @@ class Calculator(private val random: Random = Random.Default) {
     private fun clearEntry() {
         if (finished) pieces.clear()
         currentText = ""
+        offered = null
         entry = null
         current = null
         finished = false
@@ -322,7 +351,12 @@ class Calculator(private val random: Random = Random.Default) {
         shown = Value.ZERO
     }
 
-    private fun prefix(fn: Prefix) = open(Frame.Function(fn), fn.text)
+    private fun prefix(fn: Prefix) {
+        val result = current
+        val offer = offered ?: if (finished && result != null) Offer(result, operandText()) else null
+        open(Frame.Function(fn), fn.text)
+        offered = offer
+    }
 
     private fun trig(inverse: Boolean, hyp: Boolean, f: Prefix, inv: Prefix, h: Prefix, hInv: Prefix) =
         if (hyp) (if (inverse) hInv else h) else if (inverse) inv else f
@@ -493,7 +527,7 @@ class Calculator(private val random: Random = Random.Default) {
         }
     }
 
-    // --- STO, RCL and MODE ---
+    // --- STO and RCL ---
 
     private fun store(name: Char) {
         memory[name] = finish()
@@ -506,23 +540,6 @@ class Calculator(private val random: Random = Random.Default) {
         when (waiting) {
             Prompt.STO -> key.memory?.let { view = View.Normal; store(it) }
             Prompt.RCL -> key.memory?.let { view = View.Normal; constant(recall(it), it.toString()) }
-            Prompt.FIX -> key.digit?.let { format = NumberFormat.Fix(it) }
-            Prompt.SCI -> key.digit?.let { format = NumberFormat.Sci(if (it == 0) 10 else it) }
-            Prompt.ANGLE -> when (key) {
-                Key.D1 -> angle = AngleUnit.DEG
-                Key.D2 -> angle = AngleUnit.RAD
-                Key.D3 -> angle = AngleUnit.GRA
-                Key.MODE -> prompt = Prompt.FORMAT
-                else -> {}
-            }
-            // MODE once more leaves the menu, as any other key does.
-            Prompt.FORMAT -> when (key) {
-                Key.D1 -> prompt = Prompt.FIX
-                Key.D2 -> prompt = Prompt.SCI
-                Key.D3 -> format =
-                    if (format == NumberFormat.Norm.ONE) NumberFormat.Norm.TWO else NumberFormat.Norm.ONE
-                else -> {}
-            }
         }
     }
 

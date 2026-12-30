@@ -53,7 +53,7 @@ val keyboard: List<KeySpec> = listOf(
     small(2, 416f, Key.RCL, "RCL", "recall"),
     small(3, 416f, Key.ENG, "ENG", "engineering"),
     small(4, 416f, Key.ENG_BACK, "←ENG", "engineering back"),
-    small(5, 416f, Key.MODE, "MODE", "mode"),
+    small(5, 416f, Key.HISTORY, "HIST", "history"),
 
     small(0, 494f, Key.RECIPROCAL, "1/x", "reciprocal", "x!", "factorial"),
     small(1, 494f, Key.SQRT, "√", "square root"),

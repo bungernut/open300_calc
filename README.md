@@ -13,12 +13,12 @@ Casio code, artwork or branding.
 Functions go in the order you would write them: `sin 30 =`, `√ 16 =`, `2 xʸ 10 =`. Keys that act
 on the number already there come after it: `5 x²`, `4 1/x`, `5 SHIFT x!`.
 
+A function pressed on an answer uses that answer: `30 = sin` shows 0.5. Key in a number after it, and
+the function uses that number instead.
+
 | Keys | What they do |
 | --- | --- |
-| `MODE` 1 / 2 / 3 | Degrees / radians / grads |
-| `MODE` `MODE` 1 n | FIX: show n decimal places |
-| `MODE` `MODE` 2 n | SCI: show n significant digits (0 means 10) |
-| `MODE` `MODE` 3 | NORM: normal display. Again: switch between showing 1÷200 as 5×10⁻³ and 0.005 |
+| `HIST` | Look back at past calculations. Tap one to reuse its answer |
 | `SHIFT` `RND` | Round the number itself to what is shown under FIX or SCI |
 | `STO` / `RCL` then A–F or M | Store / recall a memory |
 | `SHIFT` `AC` | Clear all memories |
@@ -28,7 +28,7 @@ on the number already there come after it: `5 x²`, `4 1/x`, `5 SHIFT x!`.
 
 ### Left out on purpose
 
-- Statistics and regression, and with them the COMP / SD / LR page that `MODE` starts with
+- Statistics and regression, and with them the COMP / SD / LR page that `MODE` started with
 - The solar panel
 - Rectangular/polar conversion (`R→P`, `P→R`) and `X↔Y`
 
@@ -36,8 +36,9 @@ on the number already there come after it: `5 x²`, `4 1/x`, `5 SHIFT x!`.
 
 - A second line on the LCD, as on the TI-30X IIS, shows the calculation as you key it in and keeps
   it there after `=`. Swipe a long one to see its start
-- The ☰ menu: a history of calculations (tap one to reuse its answer), keeping the screen on, and
-  locking rotation
+- `HIST`, in place of `MODE`, opens a history of calculations
+- The ☰ menu, which has what `MODE` did (DEG, RAD, GRA and NORM, FIX, SCI), and options to keep the
+  screen on and lock rotation
 - `STO` and `RCL` list the memories on the LCD
 - Memories, settings and history are kept when the app closes
 

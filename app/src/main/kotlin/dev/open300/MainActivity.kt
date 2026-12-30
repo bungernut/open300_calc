@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import dev.open300.engine.Calculator
+import dev.open300.engine.Key
 import dev.open300.ui.CalculatorFace
 import dev.open300.ui.HistoryScreen
 import dev.open300.ui.MenuScreen
@@ -38,6 +39,18 @@ class CalculatorModel : ViewModel() {
         private set
     var options by mutableStateOf(Options())
     var page by mutableStateOf(Page.CALCULATOR)
+        private set
+    /** History can be opened from the keyboard or the menu, and goes back to whichever it was. */
+    private var beforeHistory = Page.CALCULATOR
+
+    fun open(next: Page) {
+        if (next == Page.HISTORY) beforeHistory = page
+        page = next
+    }
+
+    fun back() {
+        page = if (page == Page.HISTORY) beforeHistory else Page.CALCULATOR
+    }
 
     fun change(action: Calculator.() -> Unit) {
         calculator.action()
@@ -73,28 +86,30 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             val full = Modifier.fillMaxSize().background(Palette.surround).safeDrawingPadding()
-            BackHandler(model.page != Page.CALCULATOR) {
-                model.page = if (model.page == Page.HISTORY) Page.MENU else Page.CALCULATOR
-            }
+            BackHandler(model.page != Page.CALCULATOR, model::back)
             when (model.page) {
                 Page.CALCULATOR -> CalculatorFace(
                     display = model.display,
-                    onKey = { model.change { press(it) } },
-                    onMenu = { model.page = Page.MENU },
+                    onKey = { if (it == Key.HISTORY) model.open(Page.HISTORY) else model.change { press(it) } },
+                    onMenu = { model.open(Page.MENU) },
                     modifier = full,
                 )
                 Page.MENU -> MenuScreen(
+                    angle = model.display.angle,
+                    onAngle = { model.change { angle = it } },
+                    format = model.display.format,
+                    onFormat = { model.change { format = it } },
                     options = model.options,
                     onOptions = { model.options = it; apply(it) },
-                    onHistory = { model.page = Page.HISTORY },
-                    onBack = { model.page = Page.CALCULATOR },
+                    onHistory = { model.open(Page.HISTORY) },
+                    onBack = model::back,
                     modifier = full,
                 )
                 Page.HISTORY -> HistoryScreen(
                     history = model.history,
-                    onUse = { model.change { reuse(it) }; model.page = Page.CALCULATOR },
+                    onUse = { model.change { reuse(it) }; model.open(Page.CALCULATOR) },
                     onClear = { model.change { clearHistory() } },
-                    onBack = { model.page = Page.MENU },
+                    onBack = model::back,
                     modifier = full,
                 )
             }

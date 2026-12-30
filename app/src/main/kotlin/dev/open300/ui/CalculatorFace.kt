@@ -43,10 +43,12 @@ import androidx.compose.ui.unit.dp
 import dev.open300.engine.Display
 import dev.open300.engine.FRACTION_MARK
 import dev.open300.engine.Key
+import dev.open300.engine.NumberFormat
 import dev.open300.engine.Prompt
 
 private const val WIDTH = 600f
 private const val HEIGHT = 1114f
+private const val MEMORIES = "A  B  C  D  E  F  M"
 
 /** Turns face measurements into screen ones. The face may stretch a little to suit the screen. */
 private class Scale(val x: Dp, val y: Dp) {
@@ -112,26 +114,19 @@ private fun Brand(s: Scale, onMenu: () -> Unit) {
     Box(Modifier.at(s, 10f, 14f, WIDTH - 20f, 44f).background(Palette.brandBar))
     // The area that responds is larger than the three bars, for a thumb.
     Box(
-        Modifier.at(s, 0f, 0f, 116f, 74f)
+        Modifier.at(s, 0f, 0f, 90f, 74f)
             .clickable(role = Role.Button, onClick = onMenu)
             .semantics { contentDescription = "Menu" },
     ) {
         repeat(3) { Box(Modifier.at(s, 36f, 24f + it * 10f, 38f, 4f).background(Palette.print)) }
     }
-    Box(Modifier.at(s, 104f, 35f, 276f, 2f).background(Palette.print))
+    Box(Modifier.at(s, 92f, 14f, 160f, 44f), Alignment.CenterStart) {
+        Label("Open300", 31f, s, Palette.print, weight = FontWeight.Black)
+    }
+    Box(Modifier.at(s, 246f, 35f, 140f, 2f).background(Palette.print))
     Box(Modifier.at(s, 360f, 14f, 204f, 44f), Alignment.CenterEnd) {
         Label("SCIENTIFIC", 24f, s, Palette.blue, weight = FontWeight.Bold)
     }
-}
-
-/** What the next key can be, shown in place of the number while MODE, STO or RCL waits for one. */
-private fun menu(prompt: Prompt?): List<Pair<String, String>>? = when (prompt) {
-    Prompt.ANGLE -> listOf("DEG" to "1", "RAD" to "2", "GRA" to "3")
-    Prompt.FORMAT -> listOf("FIX" to "1", "SCI" to "2", "NORM" to "3")
-    Prompt.FIX -> listOf("FIX" to "0–9?")
-    Prompt.SCI -> listOf("SCI" to "0–9?")
-    Prompt.STO, Prompt.RCL -> listOf(prompt.name to "A  B  C  D  E  F  M")
-    null -> null
 }
 
 @Composable
@@ -139,8 +134,8 @@ private fun Screen(s: Scale, d: Display) {
     Box(
         Modifier.at(s, 27f, 72f, 546f, 230f).clip(RoundedCornerShape(s.text * 12)).background(Palette.bezel),
     )
-    val menu = menu(d.prompt)
-    val spoken = menu?.joinToString { "${it.first} ${it.second}" } ?: buildString {
+    val prompt = d.prompt
+    val spoken = if (prompt != null) "${prompt.name} $MEMORIES" else buildString {
         append(if (d.error) "Error" else d.reading.main.removeSuffix("."))
         d.reading.exponent?.let { append(" times ten to the $it") }
     }
@@ -153,15 +148,13 @@ private fun Screen(s: Scale, d: Display) {
                 liveRegion = LiveRegionMode.Polite
             },
     ) {
-        if (menu != null) {
-            menu.forEachIndexed { i, (name, choice) ->
-                val w = 440f / menu.size
-                Box(Modifier.at(s, 18f + i * w, 40f, w, 44f), Alignment.Center) {
-                    Label(name, 32f, s, Palette.ink, weight = FontWeight.Bold)
-                }
-                Box(Modifier.at(s, 18f + i * w, 92f, w, 52f), Alignment.Center) {
-                    Label(choice, 40f, s, Palette.ink, weight = FontWeight.Bold)
-                }
+        // STO and RCL list the memories in place of the number until one is chosen.
+        if (prompt != null) {
+            Box(Modifier.at(s, 18f, 40f, 440f, 44f), Alignment.Center) {
+                Label(prompt.name, 32f, s, Palette.ink, weight = FontWeight.Bold)
+            }
+            Box(Modifier.at(s, 18f, 92f, 440f, 52f), Alignment.Center) {
+                Label(MEMORIES, 40f, s, Palette.ink, weight = FontWeight.Bold)
             }
             return@Box
         }
@@ -175,11 +168,11 @@ private fun Screen(s: Scale, d: Display) {
         flag("M", 70f, d.memory)
         flag("hyp", 100f, d.hyp)
         flag(d.angle.label, 190f, true)
-        flag("FIX", 250f, d.fix)
-        flag("SCI", 250f, d.sci)
+        flag("FIX", 250f, d.format is NumberFormat.Fix)
+        flag("SCI", 250f, d.format is NumberFormat.Sci)
         SevenSegment(d.reading, Modifier.at(s, 12f, 98f, 452f, 78f))
     }
-    if (menu == null) Expression(s, d.expression)
+    if (prompt == null) Expression(s, d.expression)
 }
 
 /** The top line: what was keyed in. A long one shows its end, and can be swiped to see the start. */
@@ -216,7 +209,7 @@ private fun KeyLabels(s: Scale, k: KeySpec, prompt: Prompt?) {
     ) {
         if (k.shift.isNotEmpty()) Label(k.shift, 20f, s, Palette.shift)
         if (letter.isNotEmpty()) {
-            val choosing = prompt == Prompt.STO || prompt == Prompt.RCL
+            val choosing = prompt != null
             Label(letter, 18f, s, if (choosing) Palette.shift else Palette.print, weight = if (choosing) FontWeight.Black else FontWeight.Medium)
         }
     }
