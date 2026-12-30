@@ -1,0 +1,6 @@
+<resources>
+    <color name="case_dark">#0B0D10</color>
+    <style name="Theme.Open300" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/case_dark</item>
+    </style>
+</resources>

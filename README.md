@@ -1,0 +1,64 @@
+# Open300
+
+An open source scientific calculator for Android, modelled on the Casio fx-300SA: the same key
+layout and way of working, without the statistics modes.
+
+<img src="docs/screenshot.png" width="280" alt="Open300 showing a calculation and its answer">
+
+Open300 is an independent project. It is not affiliated with or endorsed by Casio, and uses no
+Casio code, artwork or branding.
+
+## Using it
+
+Functions go in the order you would write them: `sin 30 =`, `√ 16 =`, `2 xʸ 10 =`. Keys that act
+on the number already there come after it: `5 x²`, `4 1/x`, `5 SHIFT x!`.
+
+| Keys | What they do |
+| --- | --- |
+| `MODE` 1 / 2 / 3 | Degrees / radians / grads |
+| `MODE` `MODE` 1 n | FIX: show n decimal places |
+| `MODE` `MODE` 2 n | SCI: show n significant digits (0 means 10) |
+| `MODE` `MODE` 3 | NORM: normal display. Again: switch between showing 1÷200 as 5×10⁻³ and 0.005 |
+| `SHIFT` `RND` | Round the number itself to what is shown under FIX or SCI |
+| `STO` / `RCL` then A–F or M | Store / recall a memory |
+| `SHIFT` `AC` | Clear all memories |
+| `a b/c` after `=` | Switch between fraction and decimal |
+| `° ’ ”` after `=` | Switch between decimal and degrees, minutes, seconds |
+| `►` | Delete the last digit |
+
+### Left out on purpose
+
+- Statistics and regression, and with them the COMP / SD / LR page that `MODE` starts with
+- The solar panel
+- Rectangular/polar conversion (`R→P`, `P→R`) and `X↔Y`
+
+### Added
+
+- A second line on the LCD, as on the TI-30X IIS, shows the calculation as you key it in and keeps
+  it there after `=`. Swipe a long one to see its start
+- The ☰ menu: a history of calculations (tap one to reuse its answer), keeping the screen on, and
+  locking rotation
+- `STO` and `RCL` list the memories on the LCD
+- Memories, settings and history are kept when the app closes
+
+## Building
+
+Open the folder in Android Studio, or with the Android SDK (platform 37) and a JDK installed:
+
+    ./gradlew :app:testDebugUnitTest    # tests
+    ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+
+On Windows, keep the project in a folder with a short path; Android builds fail on very long ones.
+
+## Finding your way around
+
+- `engine/`: the calculator, in plain Kotlin with no Android code. `Calculator.press(key)` takes a
+  key and `Calculator.display()` says what to show.
+- `ui/`: the face, in Jetpack Compose. `Keys.kt` holds every key's position, labels and colours.
+
+If something differs from a real fx-300SA, please open an issue with the exact keys pressed and what
+each one shows. `CalculatorTest` takes key sequences in nearly that form.
+
+## License
+
+[MIT](LICENSE)
