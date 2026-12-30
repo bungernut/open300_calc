@@ -57,9 +57,6 @@ private sealed interface Frame {
     data object Bracket : Frame
 }
 
-/** A number, perhaps a finished [answer], that the last [depth] functions were pressed on. */
-private data class Offer(val value: Value, val text: String, val answer: Boolean, val depth: Int = 1)
-
 /**
  * The calculator itself: keys go in through [press], and [display] says what to show.
  * It has no Android code in it, so it can be tested as plain Kotlin.
@@ -71,11 +68,8 @@ class Calculator(private val random: Random = Random.Default) {
     /** True when [current] is a finished answer, which the next number replaces. */
     private var finished = false
     private var shown = Value.ZERO
-    /**
-     * The number a function was pressed on, as in 30 sin. The function is shown already worked out
-     * for it, but one keyed in next replaces it: 2 sin 30 is sin 30, as on the fx-300SA.
-     */
-    private var offered: Offer? = null
+    /** True when a function or the history gave [current], so the next number replaces it. */
+    private var settled = false
     private var view: View = View.Normal
     private var percentBase: Value? = null
 
@@ -100,7 +94,7 @@ class Calculator(private val random: Random = Random.Default) {
     private val memory = mutableMapOf<Char, Value>()
 
     fun display() = Display(
-        reading = if (error) Reading("-E-") else entry?.reading() ?: Format.reading(preview() ?: shown, format, view),
+        reading = if (error) Reading("-E-") else entry?.reading() ?: Format.reading(shown, format, view),
         angle = angle,
         shift = shift,
         hyp = hyp,
@@ -148,45 +142,10 @@ class Calculator(private val random: Random = Random.Default) {
         hyp = false
         val base = percentBase
         percentBase = null
-        if (offered != null && !leavesOffer(key, shifted)) acceptOffer()
         if (!changeView(key, shifted)) {
             view = View.Normal
             act(key, shifted, wasHyp, base)
         }
-    }
-
-    /** Whether [key] can be handled with the function still waiting: a new number, or a way to finish. */
-    private fun leavesOffer(key: Key, shifted: Boolean) = when (key) {
-        Key.SQRT, Key.LOG, Key.LN, Key.SIN, Key.COS, Key.TAN, Key.HYP, Key.OPEN,
-        Key.DOT, Key.EXP, Key.ANS, Key.RCL, Key.STO, Key.BACKSPACE, Key.C,
-        Key.CLOSE, Key.MEMORY_RECALL, Key.MEMORY_PLUS -> true
-        Key.SIGN -> shifted
-        Key.D0, Key.EQUALS -> !shifted
-        else -> key.digit != null
-    }
-
-    /** The waiting functions worked out for the [offered] answer, if they can be. */
-    private fun preview(): Value? = offered?.let {
-        try {
-            frames.takeLastWhile { f -> f is Frame.Function }.foldRight(it.value) { f, x -> apply(f, x) }
-        } catch (e: MathError) {
-            null
-        }
-    }
-
-    /** Settles on the [offered] number, leaving the rest of the calculation waiting. */
-    private fun acceptOffer() {
-        if (offered?.answer == true && frames.all { it is Frame.Function }) {
-            finish()
-            return
-        }
-        var x = takeOperand()
-        var text = pieces.removeAt(pieces.lastIndex)
-        while (frames.lastOrNull() is Frame.Function) {
-            x = apply(frames.removeLast(), x)
-            text = pieces.removeAt(pieces.lastIndex) + text
-        }
-        setCurrent(x, "($text)")
     }
 
     private fun act(key: Key, shifted: Boolean, wasHyp: Boolean, base: Value?) {
@@ -220,9 +179,6 @@ class Calculator(private val random: Random = Random.Default) {
             }
 
             Key.C -> {
-                offered?.let {
-                    repeat(it.depth) { frames.removeLast(); pieces.removeAt(pieces.lastIndex) }
-                }
                 clearEntry()
             }
             Key.MULTIPLY -> infix(if (shifted) Infix.PERMUTE else Infix.MULTIPLY)
@@ -249,7 +205,7 @@ class Calculator(private val random: Random = Random.Default) {
     private fun operand(): Value? = entry?.value() ?: current
 
     private fun expression() =
-        (pieces.joinToString("") + (entry?.text() ?: offered?.text ?: currentText)).replace(" (", "(")
+        (pieces.joinToString("") + (entry?.text() ?: currentText)).replace(" (", "(")
 
     /** The text for [operand]. Using a finished answer starts a new expression with Ans in it. */
     private fun operandText(): String {
@@ -263,7 +219,7 @@ class Calculator(private val random: Random = Random.Default) {
 
     /** Brackets for text that would read wrongly with a power after it: (-5)², not -5². */
     private fun bracketed(text: String): String {
-        val loose = text.length > 1 && !text.startsWith("(") && text.any { it in "-E$FRACTION_MARK$DEGREE_MARK" }
+        val loose = text.length > 1 && !text.startsWith("(") && text.any { it in "-E√^ $FRACTION_MARK$DEGREE_MARK" }
         return if (loose) "($text)" else text
     }
 
@@ -274,10 +230,8 @@ class Calculator(private val random: Random = Random.Default) {
     private fun takeOperand(): Value {
         val x = operand()
         val top = frames.lastOrNull()
-        val offer = offered
         val taken = when {
             x != null -> x.also { pieces += operandText() }
-            offer != null -> offer.value.also { pieces += offer.text }
             top is Frame.Waiting -> {
                 frames.removeLast()
                 pieces.removeAt(pieces.lastIndex)
@@ -289,7 +243,7 @@ class Calculator(private val random: Random = Random.Default) {
         current = null
         currentText = ""
         finished = false
-        offered = null
+        settled = false
         return taken
     }
 
@@ -298,6 +252,7 @@ class Calculator(private val random: Random = Random.Default) {
         current = v
         currentText = text
         shown = v
+        settled = false
     }
 
     private fun result(v: Value): Value {
@@ -310,12 +265,15 @@ class Calculator(private val random: Random = Random.Default) {
 
     /** Starts something new: replaces a finished answer, or multiplies what came just before. */
     private fun begin(join: Infix) {
-        offered = null
         if (finished) {
             finished = false
             current = null
             currentText = ""
             pieces.clear()
+        } else if (settled) {
+            settled = false
+            current = null
+            currentText = ""
         } else if (operand() != null) {
             infix(join)
         }
@@ -346,7 +304,7 @@ class Calculator(private val random: Random = Random.Default) {
     private fun clearEntry() {
         if (finished) pieces.clear()
         currentText = ""
-        offered = null
+        settled = false
         entry = null
         current = null
         finished = false
@@ -373,21 +331,27 @@ class Calculator(private val random: Random = Random.Default) {
         shown = Value.ZERO
     }
 
+    /**
+     * If there is a number to act on, the function is worked out at once and is then done with:
+     * 30 sin. If not, it waits for one: sin 30.
+     */
     private fun prefix(fn: Prefix) {
         val x = operand()
-        val before = offered
-        val offer = when {
-            before != null -> before.copy(depth = before.depth + 1)
-            x != null -> Offer(x, operandText(), answer = finished)
-            else -> null
+        if (x == null) {
+            open(Frame.Function(fn), fn.text)
+            return
         }
-        entry = null
-        current = null
-        currentText = ""
-        finished = false
-        offered = null
-        open(Frame.Function(fn), fn.text)
-        offered = offer
+        val text = fn.text + operandText()
+        // Set first, so that an error shows what caused it.
+        setCurrent(x, text)
+        val v = fn.apply(x, angle)
+        if (frames.isEmpty()) {
+            pieces += text
+            result(v)
+        } else {
+            setCurrent(v, text)
+            settled = true
+        }
     }
 
     private fun trig(inverse: Boolean, hyp: Boolean, f: Prefix, inv: Prefix, h: Prefix, hInv: Prefix) =
@@ -556,7 +520,7 @@ class Calculator(private val random: Random = Random.Default) {
         view = View.Normal
         clearEntry()
         setCurrent(c.value, bracketed(c.answer.text()))
-        finished = frames.isEmpty()
+        if (frames.isEmpty()) finished = true else settled = true
     }
 
     // --- STO and RCL ---
