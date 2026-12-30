@@ -75,6 +75,8 @@ class Calculator(private val random: Random = Random.Default) {
      * out for it, but a number keyed in next is used instead, so that sin 30 can still follow.
      */
     private var offered: Offer? = null
+    /** True when [current] came from the history part-way through a calculation. */
+    private var recalled = false
     private var view: View = View.Normal
     private var percentBase: Value? = null
 
@@ -147,7 +149,7 @@ class Calculator(private val random: Random = Random.Default) {
         hyp = false
         val base = percentBase
         percentBase = null
-        if (offered != null && !awaitsNumber(key, shifted)) finish()
+        if (offered != null && !awaitsNumber(key, shifted)) acceptOffer()
         if (!changeView(key, shifted)) {
             view = View.Normal
             act(key, shifted, wasHyp, base)
@@ -166,10 +168,26 @@ class Calculator(private val random: Random = Random.Default) {
     /** The waiting functions worked out for the [offered] answer, if they can be. */
     private fun preview(): Value? = offered?.let {
         try {
-            frames.foldRight(it.value) { f, x -> apply(f, x) }
+            frames.takeLastWhile { f -> f is Frame.Function }.foldRight(it.value) { f, x -> apply(f, x) }
         } catch (e: MathError) {
             null
         }
+    }
+
+    /** Settles on the [offered] answer. Part-way through a calculation, the rest is left waiting. */
+    private fun acceptOffer() {
+        if (frames.all { it is Frame.Function }) {
+            finish()
+            return
+        }
+        var x = takeOperand()
+        var text = pieces.removeAt(pieces.lastIndex)
+        while (frames.last() is Frame.Function) {
+            x = apply(frames.removeLast(), x)
+            text = pieces.removeAt(pieces.lastIndex) + text
+        }
+        setCurrent(x, "($text)")
+        recalled = true
     }
 
     private fun act(key: Key, shifted: Boolean, wasHyp: Boolean, base: Value?) {
@@ -268,10 +286,12 @@ class Calculator(private val random: Random = Random.Default) {
         currentText = ""
         finished = false
         offered = null
+        recalled = false
         return taken
     }
 
     private fun setCurrent(v: Value, text: String) {
+        recalled = false
         entry = null
         current = v
         currentText = text
@@ -325,6 +345,7 @@ class Calculator(private val random: Random = Random.Default) {
         if (finished) pieces.clear()
         currentText = ""
         offered = null
+        recalled = false
         entry = null
         current = null
         finished = false
@@ -353,7 +374,12 @@ class Calculator(private val random: Random = Random.Default) {
 
     private fun prefix(fn: Prefix) {
         val result = current
-        val offer = offered ?: if (finished && result != null) Offer(result, operandText()) else null
+        val offer = offered ?: if (result != null && (finished || recalled)) Offer(result, operandText()) else null
+        if (recalled) {
+            current = null
+            currentText = ""
+            recalled = false
+        }
         open(Frame.Function(fn), fn.text)
         offered = offer
     }
@@ -511,7 +537,10 @@ class Calculator(private val random: Random = Random.Default) {
         if (past.size > HISTORY_SIZE) past.removeFirst()
     }
 
-    /** Brings back an old answer as if it had just been keyed in, but at full precision. */
+    /**
+     * Brings back an old answer, at full precision, in place of the number on display. It behaves
+     * like an answer just worked out, or like the next number if a calculation is waiting for one.
+     */
     fun reuse(c: Calculation) {
         if (error) clearAll()
         shift = false
@@ -519,12 +548,9 @@ class Calculator(private val random: Random = Random.Default) {
         prompt = null
         percentBase = null
         view = View.Normal
-        try {
-            constant(c.value, bracketed(c.answer.text()))
-        } catch (e: MathError) {
-            clearAll()
-            error = true
-        }
+        clearEntry()
+        setCurrent(c.value, bracketed(c.answer.text()))
+        if (frames.isEmpty()) finished = true else recalled = true
     }
 
     // --- STO and RCL ---

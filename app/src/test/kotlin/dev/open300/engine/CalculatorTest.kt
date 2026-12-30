@@ -264,6 +264,30 @@ class CalculatorTest {
         line("5 neg = log 100 =", "log 100", "2.")
     }
 
+    @Test fun functionsActOnAnAnswerFromHistory() {
+        val old = Calculator().type("20 + 10 =").history().single()
+        fun after(before: String, then: String, expression: String, result: String) {
+            val c = Calculator().type(before).apply { reuse(old) }.type(then)
+            assertEquals("$before [30] $then", expression, c.display().expression)
+            assertEquals("$before [30] $then", result, c.shows())
+        }
+        after("ac", "sin", "sin 30", "0.5")
+        after("ac", "sin =", "sin 30", "0.5")
+        after("ac", "sin 90 =", "sin 90", "1.")
+        after("7 =", "sin", "sin 30", "0.5")
+        after("7", "sin", "sin 30", "0.5")
+        after("ac", "+ 1 =", "30+1", "31.")
+        after("ac", "7", "7", "7.")
+        after("ac", "sq", "30²", "900.")
+        after("5 +", "sin", "5+sin 30", "0.5")
+        after("5 +", "sin =", "5+(sin 30)", "5.5")
+        after("5 +", "sin * 4 =", "5+(sin 30)×4", "7.")
+        after("5 +", "sin sq =", "5+(sin 30)²", "5.25")
+        after("5 +", "sin 90 =", "5+sin 90", "6.")
+        after("2 * ( 1 +", "sin ) =", "2×(1+(sin 30))", "3.")
+        after("sin", "=", "sin 30", "0.5")
+    }
+
     @Test fun historyKeyLeavesTheCalculationAlone() {
         val c = Calculator().type("2 + 3")
         c.press(Key.SHIFT)
